@@ -1,0 +1,48 @@
+<!-- Copyright (c) 2014-present PlatformIO <contact@platformio.org>
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+   http://www.apache.org/licenses/LICENSE-2.0
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License. -->
+
+<a id="cmd-team-remove"></a>
+
+# pio team remove
+
+> ##### Contents
+> 
+> * [pio team remove](#pio-team-remove)
+>   * [Usage](#usage)
+>   * [Description](#description)
+>   * [Examples](#examples)
+>   * [See Also](#see-also)
+
+## Usage
+
+```bash
+pio team remove ORGNAME:TEAMNAME USERNAME
+```
+
+## Description
+
+Remove a member from a team.
+
+If you need to destroy an existing team, please use [pio team destroy](cmd_destroy.md#cmd-team-destroy) command.
+
+## Examples
+
+Remove Bob from the “dev” team of “platformio” organization:
+
+```bash
+> pio team remove platformio:dev bob
+The "bob" member has been successfully removed from the "dev" team.
+```
+
+## See Also
+
+* [pio team add](cmd_add.md#cmd-team-add)
+* [pio team list](cmd_list.md#cmd-team-list)

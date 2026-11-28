@@ -1,0 +1,63 @@
+<!-- Copyright (c) 2014-present PlatformIO <contact@platformio.org>
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+   http://www.apache.org/licenses/LICENSE-2.0
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License. -->
+
+<a id="board-intel-mcs51-stc8h3k60s2"></a>
+
+# Generic STC8H3K60S2
+
+> ##### Contents
+> 
+> * [Generic STC8H3K60S2](#generic-stc8h3k60s2)
+>   * [Hardware](#hardware)
+>   * [Configuration](#configuration)
+>   * [Debugging](#debugging)
+
+## Hardware
+
+Platform [Intel MCS-51 (8051)](../../platforms/intel_mcs51.md#platform-intel-mcs51): The Intel MCS-51 (commonly termed 8051) is an internally Harvard architecture, complex instruction set computer (CISC) instruction set, single chip microcontroller (uC) series developed by Intel in 1980 for use in embedded systems.
+
+| **Microcontroller**   | STC8H3K60S2                                                                             |
+|-----------------------|-----------------------------------------------------------------------------------------|
+| **Frequency**         | 11MHz                                                                                   |
+| **Flash**             | 60KB                                                                                    |
+| **RAM**               | 3.25KB                                                                                  |
+| **Vendor**            | [STC](http://www.stcmicro.com/stc/stc51.html?utm_source=platformio.org&utm_medium=docs) |
+
+## Configuration
+
+Please use `STC8H3K60S2` ID for [board](../../projectconf/sections/env/options/platform/board.md#projectconf-env-board) option in [“platformio.ini” (Project Configuration File)](../../projectconf/index.md#projectconf):
+
+```ini
+[env:STC8H3K60S2]
+platform = intel_mcs51
+board = STC8H3K60S2
+```
+
+You can override default Generic STC8H3K60S2 settings per build environment using
+`board_***` option, where `***` is a JSON object path from
+board manifest [STC8H3K60S2.json](https://github.com/platformio/platform-intel_mcs51/blob/master/boards/STC8H3K60S2.json). For example,
+`board_build.mcu`, `board_build.f_cpu`, etc.
+
+```ini
+[env:STC8H3K60S2]
+platform = intel_mcs51
+board = STC8H3K60S2
+
+; change microcontroller
+board_build.mcu = stc8h3k60s2
+
+; change MCU frequency
+board_build.f_cpu = 11059200L
+```
+
+## Debugging
+
+[Debugging](../../plus/debugging.md#piodebug) currently does not support Generic STC8H3K60S2 board.
