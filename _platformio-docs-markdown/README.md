@@ -23,7 +23,7 @@ The workflow `.github/workflows/build-markdown.yml` does these steps:
 | Trigger | Use |
 | --- | --- |
 | Hourly schedule | Finds upstream changes. A GitHub Action cannot watch another repository. |
-| `workflow_dispatch` | Manual run from the Actions tab. A manual run always builds. |
+| `workflow_dispatch` | Manual run from the Actions tab. A manual run always builds. Set `force` to replace the zip of an existing release. |
 | `repository_dispatch` (`upstream-docs-changed`) | Immediate build, for example from an upstream webhook. |
 
 ## Build locally

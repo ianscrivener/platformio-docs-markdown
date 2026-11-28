@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 * * * *" # Check upstream each hour.
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Replace the zip of an existing release for this upstream commit"
+        type: boolean
+        default: false
   repository_dispatch:
     types: [upstream-docs-changed]
 
@@ -113,12 +118,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           short="$(echo "${{ steps.up.outputs.sha }}" | cut -c1-8)"
-          tag="docs-$(date -u +%Y%m%d)-${short}"
-          if [ "$(gh release list --limit 200 --json tagName --jq "[.[] | select(.tagName | endswith(\"-${short}\"))] | length")" != "0" ]; then
-            echo "Release for $short exists."
-          else
-            gh release create "$tag" "$RUNNER_TEMP/platformio-docs-markdown.zip" \
+          zip="$RUNNER_TEMP/platformio-docs-markdown.zip"
+          existing="$(gh release list --limit 200 --json tagName --jq ".[] | select(.tagName | endswith(\"-${short}\")) | .tagName" | head -n1)"
+          if [ -z "$existing" ]; then
+            tag="docs-$(date -u +%Y%m%d)-${short}"
+            gh release create "$tag" "$zip" \
               --target "$(git rev-parse HEAD)" \
               --title "PlatformIO docs (Markdown) $tag" \
               --notes "Markdown build of ${UPSTREAM_REPO}@${{ steps.up.outputs.sha }}."
+          elif [ "${{ inputs.force }}" = "true" ]; then
+            gh release upload "$existing" "$zip" --clobber
+          else
+            echo "Release $existing exists."
           fi
