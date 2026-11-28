@@ -1,0 +1,123 @@
+name: Build Markdown docs
+
+on:
+  schedule:
+    - cron: "17 * * * *" # Check upstream each hour.
+  workflow_dispatch:
+  repository_dispatch:
+    types: [upstream-docs-changed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-markdown
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: platformio/platformio-docs
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@v7
+        with:
+          path: target
+          ref: ${{ github.ref_name }}
+
+      - name: Check out upstream docs
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.UPSTREAM_REPO }}
+          path: upstream
+
+      - name: Read upstream commit
+        id: up
+        working-directory: upstream
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Check if build is needed
+        id: need
+        working-directory: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short="$(echo "${{ steps.up.outputs.sha }}" | cut -c1-8)"
+          has_release="$(gh release list --limit 200 --json tagName --jq "[.[] | select(.tagName | endswith(\"-${short}\"))] | length")"
+          if [ "${{ github.event_name }}" != "schedule" ] || \
+             [ "$(cat .upstream-sha 2>/dev/null)" != "${{ steps.up.outputs.sha }}" ] || \
+             [ "$has_release" = "0" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v7
+        if: steps.need.outputs.build == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Install Sphinx and Markdown builder
+        if: steps.need.outputs.build == 'true'
+        run: |
+          pip install platformio sphinx sphinx_rtd_theme sphinx-notfound-page \
+            sphinx-copybutton sphinxcontrib-googleanalytics sphinx-markdown-builder
+
+      - name: Build Markdown
+        if: steps.need.outputs.build == 'true'
+        working-directory: upstream
+        run: |
+          sphinx-build -b markdown -j auto \
+            -D extensions=redirects,sphinx_markdown_builder \
+            . "$RUNNER_TEMP/md"
+
+      - name: Copy Markdown into repository root
+        if: steps.need.outputs.build == 'true'
+        run: |
+          test "$(find "$RUNNER_TEMP/md" -name '*.md' | wc -l)" -gt 100
+          rsync -a --delete \
+            --exclude '.git/' --exclude '.github/' \
+            --exclude '_platformio-docs-markdown/' --exclude '.gitignore' \
+            --exclude '.upstream-sha' --exclude '.doctrees/' --exclude '.buildinfo' \
+            "$RUNNER_TEMP/md/" target/
+          echo "${{ steps.up.outputs.sha }}" > target/.upstream-sha
+
+      - name: Zip Markdown docs
+        if: steps.need.outputs.build == 'true'
+        run: |
+          cd "$RUNNER_TEMP/md"
+          zip -qr "$RUNNER_TEMP/platformio-docs-markdown.zip" . \
+            -x '.doctrees/*' '.buildinfo'
+
+      - name: Commit and push
+        if: steps.need.outputs.build == 'true'
+        working-directory: target
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes."
+          else
+            git commit -m "Rebuild docs from ${UPSTREAM_REPO}@${{ steps.up.outputs.sha }}"
+            git push
+          fi
+
+      - name: Publish release with zip
+        if: steps.need.outputs.build == 'true'
+        working-directory: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short="$(echo "${{ steps.up.outputs.sha }}" | cut -c1-8)"
+          tag="docs-$(date -u +%Y%m%d)-${short}"
+          if [ "$(gh release list --limit 200 --json tagName --jq "[.[] | select(.tagName | endswith(\"-${short}\"))] | length")" != "0" ]; then
+            echo "Release for $short exists."
+          else
+            gh release create "$tag" "$RUNNER_TEMP/platformio-docs-markdown.zip" \
+              --target "$(git rev-parse HEAD)" \
+              --title "PlatformIO docs (Markdown) $tag" \
+              --notes "Markdown build of ${UPSTREAM_REPO}@${{ steps.up.outputs.sha }}."
+          fi
