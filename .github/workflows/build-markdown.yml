@@ -47,16 +47,33 @@ jobs:
         id: need
         working-directory: target
         env:
-          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_SHA: ${{ steps.up.outputs.sha }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          short="$(echo "${{ steps.up.outputs.sha }}" | cut -c1-8)"
-          has_release="$(gh release list --limit 200 --json tagName --jq "[.[] | select(.tagName | endswith(\"-${short}\"))] | length")"
-          if [ "${{ github.event_name }}" != "schedule" ] || \
-             [ "$(cat .upstream-sha 2>/dev/null)" != "${{ steps.up.outputs.sha }}" ] || \
-             [ "$has_release" = "0" ]; then
+          short="${UPSTREAM_SHA:0:8}"
+          # A release always owns a tag, so tags answer "already published?"
+          # without a REST call: GitHub returns intermittent 504s here and gh
+          # does not retry them.
+          lookup_ok=true
+          if ! tags="$(git ls-remote --tags origin)"; then
+            tags=""
+            lookup_ok=false
+          fi
+          existing="$(printf '%s\n' "$tags" | cut -f2- | sed 's#^refs/tags/##' \
+            | grep -v '\^{}$' | grep -- "-${short}$" | head -n1 || true)"
+          echo "existing_release=$existing" >> "$GITHUB_OUTPUT"
+
+          if [ "$EVENT_NAME" != "schedule" ] || [ "$(cat .upstream-sha 2>/dev/null)" != "$UPSTREAM_SHA" ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [ "$lookup_ok" != "true" ]; then
+            echo "Docs are current but the tag lookup failed. Retrying on the next schedule."
             echo "build=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$existing" ]; then
+            echo "Release $existing already covers ${short}."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release missing for ${short}."
+            echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/setup-python@v7
@@ -80,6 +97,8 @@ jobs:
 
       - name: Copy Markdown into repository root
         if: steps.need.outputs.build == 'true'
+        env:
+          UPSTREAM_SHA: ${{ steps.up.outputs.sha }}
         run: |
           test "$(find "$RUNNER_TEMP/md" -name '*.md' | wc -l)" -gt 100
           cp "$RUNNER_TEMP/md/index.md" "$RUNNER_TEMP/md/README.md"
@@ -88,7 +107,7 @@ jobs:
             --exclude '_platformio-docs-markdown/' --exclude '.gitignore' \
             --exclude '.upstream-sha' --exclude '.doctrees/' --exclude '.buildinfo' \
             "$RUNNER_TEMP/md/" target/
-          echo "${{ steps.up.outputs.sha }}" > target/.upstream-sha
+          echo "$UPSTREAM_SHA" > target/.upstream-sha
 
       - name: Zip Markdown docs
         if: steps.need.outputs.build == 'true'
@@ -100,6 +119,8 @@ jobs:
       - name: Commit and push
         if: steps.need.outputs.build == 'true'
         working-directory: target
+        env:
+          UPSTREAM_SHA: ${{ steps.up.outputs.sha }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -107,27 +128,48 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes."
           else
-            git commit -m "Rebuild docs from ${UPSTREAM_REPO}@${{ steps.up.outputs.sha }}"
+            git commit -m "Rebuild docs from ${UPSTREAM_REPO}@${UPSTREAM_SHA}"
             git push
           fi
+
+      - name: Add gh retry helper
+        if: steps.need.outputs.build == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/gh-retry" <<'SH'
+          #!/usr/bin/env bash
+          # gh does not retry GitHub's intermittent 5xx responses.
+          for attempt in 1 2 3 4 5; do
+            if gh "$@"; then
+              exit 0
+            fi
+            sleep $((attempt * 20))
+          done
+          echo "gh $* still failing after 5 attempts." >&2
+          exit 1
+          SH
+          chmod +x "$RUNNER_TEMP/bin/gh-retry"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Publish release with zip
         if: steps.need.outputs.build == 'true'
         working-directory: target
         env:
           GH_TOKEN: ${{ github.token }}
+          UPSTREAM_SHA: ${{ steps.up.outputs.sha }}
+          EXISTING_RELEASE: ${{ steps.need.outputs.existing_release }}
+          FORCE: ${{ inputs.force }}
         run: |
-          short="$(echo "${{ steps.up.outputs.sha }}" | cut -c1-8)"
+          short="${UPSTREAM_SHA:0:8}"
           zip="$RUNNER_TEMP/platformio-docs-markdown.zip"
-          existing="$(gh release list --limit 200 --json tagName --jq ".[] | select(.tagName | endswith(\"-${short}\")) | .tagName" | head -n1)"
-          if [ -z "$existing" ]; then
+          if [ -z "$EXISTING_RELEASE" ]; then
             tag="docs-$(date -u +%Y%m%d)-${short}"
-            gh release create "$tag" "$zip" \
+            gh-retry release create "$tag" "$zip" \
               --target "$(git rev-parse HEAD)" \
               --title "PlatformIO docs (Markdown) $tag" \
-              --notes "Markdown build of ${UPSTREAM_REPO}@${{ steps.up.outputs.sha }}."
-          elif [ "${{ inputs.force }}" = "true" ]; then
-            gh release upload "$existing" "$zip" --clobber
+              --notes "Markdown build of ${UPSTREAM_REPO}@${UPSTREAM_SHA}."
+          elif [ "$FORCE" = "true" ]; then
+            gh-retry release upload "$EXISTING_RELEASE" "$zip" --clobber
           else
-            echo "Release $existing exists."
+            echo "Release $EXISTING_RELEASE exists."
           fi
